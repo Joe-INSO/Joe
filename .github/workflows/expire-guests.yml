@@ -1,0 +1,43 @@
+name: Remove expired guest passwords
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: expire-guests
+  cancel-in-progress: false
+
+jobs:
+  expire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remove expired guest slots
+        run: |
+          f=data/c.json
+          if [ ! -f "$f" ]; then echo "no manifest"; exit 0; fi
+          jq -e '.v == 2' "$f" >/dev/null || { echo "not v2"; exit 0; }
+          now=$(( $(date +%s) * 1000 ))
+          n=$(jq --argjson now "$now" '[.sl[] | select(.x != null and .x <= $now)] | length' "$f")
+          echo "expired slots: $n"
+          if [ "$n" -gt 0 ]; then
+            jq -c --argjson now "$now" '.sl |= map(select(.x == null or .x > $now)) | .px = true' "$f" > "$f.new"
+            mv "$f.new" "$f"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$f"
+            git commit -m "Remove expired guest passwords"
+            git push
+          fi
+
+      - name: Keep this schedule enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/expire-guests.yml/enable" || true
