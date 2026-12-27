@@ -36,6 +36,7 @@
       S.title = content.title || 'Portfolio';
       document.title = S.title;
       $('#site').innerHTML = content.html;
+      fillAge();
       $('#site').hidden = false;
       $('#gate').remove();
       loadImages();
@@ -44,6 +45,14 @@
       gmsg('發生錯誤：' + (e && e.message === 'load' ? '無法載入網站資料' : '解密失敗'));
     } finally { btn.disabled = false; }
   });
+
+  function fillAge() {
+    document.querySelectorAll('#site [data-age]').forEach(function (e) {
+      var p = e.getAttribute('data-age').split('-'), n = new Date(), a = n.getFullYear() - (+p[0]);
+      if (n.getMonth() + 1 < +p[1] || (n.getMonth() + 1 === +p[1] && n.getDate() < +p[2])) a--;
+      if (a >= 0 && a < 150) e.textContent = a;
+    });
+  }
 
   async function loadImages() {
     var imgs = Array.prototype.slice.call(document.querySelectorAll('#site img[data-asset]'));
