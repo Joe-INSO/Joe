@@ -7,7 +7,7 @@
     var h = { 'Authorization': 'Bearer ' + cfg.token, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
     if (body) h['Content-Type'] = 'application/json';
     var r;
-    try { r = await fetch(API + path, { method: method || 'GET', headers: h, body: body ? JSON.stringify(body) : undefined }); }
+    try { r = await fetch(API + path, { method: method || 'GET', cache: 'no-store', headers: h, body: body ? JSON.stringify(body) : undefined }); }
     catch (e) { throw new Error('無法連線到 GitHub，請檢查網路'); }
     var j = {}; try { j = await r.json(); } catch (e) {}
     if (!r.ok) {
