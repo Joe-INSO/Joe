@@ -43,3 +43,10 @@ body.ed #site img{cursor:pointer}
 .ed-modal .warn{color:#ffd37a}
 @media(max-width:720px){#ed-bar button{padding:6px 8px}}
 
+
+/* photos: stacked vertically (scroll), always shown whole */
+#site .thumbs{display:flex;flex-direction:column;align-items:center;gap:14px}
+#site .thumbs img{width:100%;max-width:760px;height:auto!important;max-height:85vh;object-fit:contain!important;object-position:center;background:rgba(255,255,255,.03)}
+#site .thumbs img:hover{transform:none}
+#site .work img{aspect-ratio:auto;height:auto;max-height:85vh;object-fit:contain;background:rgba(255,255,255,.03)}
+@media(max-width:720px){#site .thumbs img{width:100%!important;max-width:100%}}
