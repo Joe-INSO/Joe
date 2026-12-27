@@ -16,7 +16,7 @@
       else if (r.status === 403) m = '權杖沒有權限或被限流（' + m + '）';
       else if (r.status === 404) m = '找不到這個 repo，或權杖沒有它的權限（請確認權杖只選了這個 repo，且 Contents 為讀寫）';
       else if (r.status === 422 && /fast forward|reference/i.test(j.message || '')) m = '有其他裝置同時修改了網站，請重新整理頁面後再改一次';
-      var e = new Error(m); e.status = r.status; throw e;
+      var e = new Error(m); e.status = r.status; e.detail = j.message; throw e;
     }
     return j;
   }
@@ -30,6 +30,18 @@
 
   // files: [{path, bytes:Uint8Array}], opts: {keep:Set(paths under data/a/ to keep), message}
   async function commit(cfg, files, opts) {
+    var last;
+    for (var n = 0; n < 3; n++) {
+      try { return await commit1(cfg, files, opts); }
+      catch (e) {
+        last = e;
+        if (!(e.status === 422 || e.status === 409 || e.status >= 500)) throw e;
+        await new Promise(function (r) { setTimeout(r, 2500 * (n + 1)); });
+      }
+    }
+    throw last;
+  }
+  async function commit1(cfg, files, opts) {
     opts = opts || {};
     var o = cfg.owner, r = cfg.repo, base = '/repos/' + o + '/' + r;
     var repo = await test(cfg);
