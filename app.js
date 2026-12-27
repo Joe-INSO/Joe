@@ -72,8 +72,11 @@
 
   function fillAge() {
     document.querySelectorAll('#site [data-age]').forEach(function (e) {
-      var p = e.getAttribute('data-age').split('-'), n = new Date(), a = n.getFullYear() - (+p[0]);
-      if (n.getMonth() + 1 < +p[1] || (n.getMonth() + 1 === +p[1] && n.getDate() < +p[2])) a--;
+      // age counted on Taipei calendar date, not the visitor's time zone
+      var p = e.getAttribute('data-age').split('-'), n = {};
+      new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date(Date.now())).forEach(function (q) { n[q.type] = +q.value; });
+      var a = n.year - (+p[0]);
+      if (n.month < +p[1] || (n.month === +p[1] && n.day < +p[2])) a--;
       if (a >= 0 && a < 150) e.textContent = a;
     });
   }
