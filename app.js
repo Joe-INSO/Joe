@@ -3,7 +3,7 @@
   var C = window.PF, GH = window.PFGH;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var enc = new TextEncoder(), dec = new TextDecoder();
-  var S = { role: null, raw: null, key: null, adminPw: null, guestPw: null, title: 'Portfolio', epoch: '', assets: new Map(), dirty: false, rotate: false, editing: false, manifest: null, saving: false };
+  var S = { role: null, raw: null, key: null, adminPw: null, guestPw: null, title: 'Portfolio', epoch: '', assets: new Map(), dirty: false, rotate: false, editing: false, manifest: null, saving: false, tok: null, tokP: null, tokRewrap: false };
 
   /* ---------------- gate ---------------- */
   var fails = 0;
@@ -96,9 +96,32 @@
       var h = location.hostname, m = h.match(/^([^.]+)\.github\.io$/);
       if (m) { c.owner = c.owner || m[1]; c.repo = c.repo || (location.pathname.split('/')[1] || h); }
     }
+    if (!c.token && S.tok) c.token = S.tok;
     return c;
   }
-  function cfgSet(c) { localStorage.setItem('pf_gh', JSON.stringify(c)); }
+  // a token that came from the encrypted data file is never copied into localStorage
+  function cfgSet(c) {
+    localStorage.setItem('pf_gh', JSON.stringify({ owner: c.owner, repo: c.repo, token: (c.token && c.token !== S.tok) ? c.token : '' }));
+  }
+  async function tokFile(token) {
+    var t = await C.wrapToken(S.adminPw, token);
+    return { path: 'data/t.json', bytes: enc.encode(JSON.stringify(t)) };
+  }
+  // fetch + open the token wrapped with the admin password (admin only)
+  function loadTok() {
+    S.tokP = (async function () {
+      try {
+        var r = await fetch('data/t.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!r.ok) return;
+        var tk = await C.openToken(S.adminPw, await r.json());
+        if (tk) S.tok = tk;
+      } catch (e) {}
+    })();
+    S.tokP.then(function () {
+      if (S.tok && !S.saving) status('已自動取得 GitHub 權限，可直接儲存。', 'ok');
+      else if (!cfgGet().token) status('尚未設定 GitHub 權杖，儲存前請先按「GitHub 設定」貼上。');
+    });
+  }
 
   function startAdmin() {
     S.editing = true;
@@ -136,7 +159,8 @@
     window.addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('scroll', function () { if (cur) place(); }, { passive: true });
     window.addEventListener('resize', function () { if (cur) place(); });
-    if (!cfgGet().token) status('尚未設定 GitHub 權杖，儲存前請先按「GitHub 設定」貼上。');
+    if (!cfgGet().token) status('正在取得 GitHub 權限…');
+    loadTok();
   }
 
   function depth(e) { var d = 0; while (e) { d++; e = e.parentElement; } return d; }
@@ -294,12 +318,12 @@
       var a = $('#ap1', m).value, b = $('#ap2', m).value;
       if (a !== b) { $('#aerr', m).textContent = '兩次輸入不一致'; return; }
       var e = pwOk(a, S.guestPw); if (e) { $('#aerr', m).textContent = e; return; }
-      S.adminPw = a; S.rotate = true; dirty(); m.remove(); save();
+      S.adminPw = a; S.rotate = true; S.tokRewrap = true; dirty(); m.remove(); save();
     };
   }
   function ghModal() {
     var c = cfgGet();
-    var m = modal('<h3>GitHub 設定</h3><p>權杖只存在這台裝置的瀏覽器裡，不會放進網站或 repo。換新裝置時在這裡貼一次。</p>' +
+    var m = modal('<h3>GitHub 設定</h3><p>權杖已用管理密碼加密存在網站資料裡，任何裝置用管理密碼登入都會自動取用，一般不用貼。只有要換新權杖時才需要貼。</p>' +
       '<label>GitHub 帳號</label><input id="go" value="' + (c.owner || '') + '"><label>Repo 名稱</label><input id="gr" value="' + (c.repo || '') + '">' +
       '<label>權杖（Fine-grained token）' + (c.token ? '：已設定，留空表示不變' : '') + '</label><input id="gt" type="password" autocomplete="off" placeholder="github_pat_…">' +
       '<div class="row"><button class="pri" id="gsave" type="button">儲存並測試</button>' + (c.token ? '<button id="gclr" type="button">清除權杖</button>' : '') + '<button id="gx" type="button">關閉</button></div><p id="gres"></p>');
@@ -307,8 +331,18 @@
     var clr = $('#gclr', m); if (clr) clr.onclick = function () { c.token = ''; cfgSet(c); m.remove(); status('已清除這台裝置上的權杖'); };
     $('#gsave', m).onclick = async function () {
       var n = { owner: $('#go', m).value.trim(), repo: $('#gr', m).value.trim(), token: $('#gt', m).value.trim() || c.token || '' };
-      cfgSet(n); var r = $('#gres', m); r.textContent = '測試中…';
-      try { await GH.test(n); r.textContent = '連線成功，有寫入權限。'; status('GitHub 設定完成', 'ok'); }
+      var r = $('#gres', m); r.textContent = '測試中…';
+      try {
+        await GH.test(n);
+        var changed = n.token && n.token !== S.tok;
+        if (changed) {
+          r.textContent = '連線成功，正在用管理密碼加密並同步權杖…';
+          await GH.commit(n, [await tokFile(n.token)], { message: 'Update token wrap' });
+          S.tok = n.token;
+        }
+        cfgSet(n);
+        r.textContent = '連線成功，有寫入權限。'; status('GitHub 設定完成', 'ok');
+      }
       catch (e) { r.textContent = '失敗：' + e.message; }
     };
   }
@@ -325,6 +359,7 @@
   }
   async function save() {
     if (S.saving) return;
+    if (S.tokP) await S.tokP;
     var cfg = cfgGet();
     if (!cfg.token || !cfg.owner || !cfg.repo) { status('請先設定 GitHub 權杖', 'err'); ghModal(); return; }
     S.saving = true; $('#ed-save').disabled = true;
@@ -345,10 +380,12 @@
         var p = 'data/a/' + id + '.bin'; keep.add(p);
         if (rotate || !a.remote) { files.push({ path: p, bytes: await C.encAsset(key, id, a.bytes) }); newRemote.push(id); }
       }
+      if (S.tokRewrap) files.push(await tokFile(cfg.token));
       status('上傳到 GitHub…');
       var res = await GH.commit(cfg, files, { keep: keep, message: 'Update content' });
       newRemote.forEach(function (i) { S.assets.get(i).remote = true; });
       S.raw = raw; S.key = key; S.epoch = epoch; S.rotate = false; S.dirty = false; S.manifest = manifest;
+      if (S.tokRewrap) { S.tokRewrap = false; if (!S.tok) S.tok = cfg.token; }
       $('#ed-save').classList.remove('dirty');
       status('已儲存到 GitHub，等待網站更新（約 1 分鐘）…', 'ok');
       waitLive(manifest.d);

@@ -61,6 +61,18 @@
   function encAsset(key, id, bytes) { return encBytes(key, bytes, 'asset:' + id); }
   function decAsset(key, id, u8) { return decBytes(key, u8, 'asset:' + id); }
 
-  g.PF = { ITER: ITER, b64e: b64e, b64d: b64d, rnd: rnd, hex: hex, newKey: newKey, importKey: importKey,
+  // token wrap: own salt, AAD 'wrap-token', keyed only by the admin password (never the content key)
+  async function wrapToken(pw, token) {
+    var w = await wrap(pw, enc.encode(token), 'wrap-token', ITER);
+    return { v: 1, iter: ITER, s: w.s, c: w.c };
+  }
+  async function openToken(pw, t) {
+    var it = t && t.iter | 0;
+    if (!t || it < MIN_ITER || it > MAX_ITER) return null;
+    var u = await unwrap(pw, t, 'wrap-token', it);
+    return u ? dec.decode(u) : null;
+  }
+
+  g.PF = { wrapToken: wrapToken, openToken: openToken, ITER: ITER, b64e: b64e, b64d: b64d, rnd: rnd, hex: hex, newKey: newKey, importKey: importKey,
     makeManifest: makeManifest, openManifest: openManifest, readContent: readContent, encAsset: encAsset, decAsset: decAsset };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
