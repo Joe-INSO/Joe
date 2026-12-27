@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Private</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="gate">
+  <form id="gf" autocomplete="off">
+    <div class="lock">&#128274;</div>
+    <h1>需要密碼才能瀏覽</h1>
+    <input id="gpw" type="password" placeholder="請輸入密碼" autocomplete="current-password" autofocus required>
+    <button id="gbtn" type="submit">進入</button>
+    <p id="gmsg" role="alert"></p>
+  </form>
+</div>
+<div id="site" hidden></div>
+<div id="ed-root"></div>
+<div id="lb"><img alt=""></div>
+<script src="crypto-core.js"></script>
+<script src="gh.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

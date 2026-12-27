@@ -1,0 +1,362 @@
+(function () {
+  'use strict';
+  var C = window.PF, GH = window.PFGH;
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var enc = new TextEncoder(), dec = new TextDecoder();
+  var S = { role: null, raw: null, key: null, adminPw: null, guestPw: null, title: 'Portfolio', epoch: '', assets: new Map(), dirty: false, rotate: false, editing: false, manifest: null, saving: false };
+
+  /* ---------------- gate ---------------- */
+  var fails = 0;
+  async function fetchManifest() {
+    var r = await fetch('data/c.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('load');
+    return r.json();
+  }
+  function gmsg(t, ok) { var m = $('#gmsg'); m.textContent = t || ''; m.className = ok ? 'ok' : ''; }
+
+  $('#gf').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var pw = $('#gpw').value; if (!pw) return;
+    var btn = $('#gbtn'); btn.disabled = true; gmsg('解密中…', true);
+    await new Promise(function (r) { setTimeout(r, 40); });
+    try {
+      var m = await fetchManifest();
+      var res = await C.openManifest(m, pw);
+      if (!res) {
+        fails++;
+        gmsg('密碼不正確');
+        await new Promise(function (r) { setTimeout(r, Math.min(fails, 5) * 800); });
+        $('#gpw').select();
+        return;
+      }
+      S.role = res.role; S.raw = res.raw; S.manifest = m; S.epoch = m.ep || '';
+      S.key = await C.importKey(res.raw);
+      var content = await C.readContent(m, S.key);
+      if (res.role === 'admin') { S.adminPw = pw; S.guestPw = content.gp || null; }
+      S.title = content.title || 'Portfolio';
+      document.title = S.title;
+      $('#site').innerHTML = content.html;
+      $('#site').hidden = false;
+      $('#gate').remove();
+      loadImages();
+      if (res.role === 'admin') startAdmin();
+    } catch (e) {
+      gmsg('發生錯誤：' + (e && e.message === 'load' ? '無法載入網站資料' : '解密失敗'));
+    } finally { btn.disabled = false; }
+  });
+
+  async function loadImages() {
+    var imgs = Array.prototype.slice.call(document.querySelectorAll('#site img[data-asset]'));
+    var ids = {}; imgs.forEach(function (i) { ids[i.getAttribute('data-asset')] = 1; });
+    await Promise.all(Object.keys(ids).map(async function (id) {
+      try {
+        var r = await fetch('data/a/' + id + '.bin?e=' + encodeURIComponent(S.epoch));
+        if (!r.ok) throw 0;
+        var bytes = await C.decAsset(S.key, id, new Uint8Array(await r.arrayBuffer()));
+        var url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+        S.assets.set(id, { bytes: bytes, url: url, remote: true });
+        document.querySelectorAll('#site img[data-asset="' + id + '"]').forEach(function (i) { i.src = url; });
+      } catch (e) { /* missing image */ }
+    }));
+  }
+
+  /* lightbox (not while editing) */
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    var lb = $('#lb');
+    if (lb.classList.contains('on')) { lb.classList.remove('on'); return; }
+    if (S.editing) return;
+    if (t.tagName === 'IMG' && t.hasAttribute('data-zoom') && t.closest('#site') && t.src) {
+      lb.querySelector('img').src = t.src; lb.classList.add('on');
+    }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') $('#lb').classList.remove('on'); });
+
+  /* ---------------- admin ---------------- */
+  var bar, tools, cur = null;
+  var TEXT_SEL = 'h1,h2,h3,p,li,.chip,.meta,.year,.tag,.brand,.btn,nav a,footer .wrap';
+  var BLOCKS = [['img[data-asset]', 'img'], ['.chip', 'chip'], ['nav a', 'link'], ['a.btn', 'link'], ['li', 'li'], ['.entry', 'entry'], ['.card', 'card'], ['.year', 'year'], ['section', 'section']];
+  var BLOCK_SEL = BLOCKS.map(function (b) { return b[0]; }).join(',');
+
+  function status(t, cls) { var s = $('#ed-st'); if (!s) return; s.textContent = t || ''; s.className = cls || ''; }
+  function dirty() { S.dirty = true; var b = $('#ed-save'); if (b) b.classList.add('dirty'); }
+  function fit() { var h = bar.offsetHeight; document.documentElement.style.setProperty('--edh', h + 'px'); }
+  function cfgGet() {
+    var c = {}; try { c = JSON.parse(localStorage.getItem('pf_gh') || '{}'); } catch (e) {}
+    if (!c.owner || !c.repo) {
+      var h = location.hostname, m = h.match(/^([^.]+)\.github\.io$/);
+      if (m) { c.owner = c.owner || m[1]; c.repo = c.repo || (location.pathname.split('/')[1] || h); }
+    }
+    return c;
+  }
+  function cfgSet(c) { localStorage.setItem('pf_gh', JSON.stringify(c)); }
+
+  function startAdmin() {
+    S.editing = true;
+    document.body.classList.add('ed');
+    var root = $('#ed-root');
+    root.innerHTML =
+      '<div id="ed-bar"><b>管理模式</b>' +
+      '<button class="pri" id="ed-save">儲存</button>' +
+      '<button id="ed-guest">訪客密碼</button><button id="ed-admin">管理密碼</button><button id="ed-gh">GitHub 設定</button><button id="ed-out">登出</button>' +
+      '<span id="ed-st">點文字直接修改；點區塊或照片會出現工具列。改完按「儲存」。</span></div>' +
+      '<div id="ed-tools"></div>';
+    bar = $('#ed-bar'); tools = $('#ed-tools');
+    fit(); window.addEventListener('resize', fit);
+    var site = $('#site');
+    site.querySelectorAll(TEXT_SEL).forEach(function (e) { e.setAttribute('contenteditable', 'true'); e.setAttribute('spellcheck', 'false'); });
+    site.addEventListener('input', dirty);
+    site.addEventListener('click', onSiteClick, true);
+    site.addEventListener('paste', function (e) {
+      if (!e.target.closest || !e.target.closest('[contenteditable]')) return;
+      e.preventDefault();
+      var t = (e.clipboardData || window.clipboardData).getData('text/plain');
+      document.execCommand('insertText', false, t);
+    });
+    site.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.closest) {
+        var el = e.target.closest('[contenteditable]');
+        if (el && !/^(P|LI)$/.test(el.tagName)) e.preventDefault();
+      }
+    });
+    $('#ed-save').onclick = save;
+    $('#ed-guest').onclick = guestModal;
+    $('#ed-admin').onclick = adminModal;
+    $('#ed-gh').onclick = ghModal;
+    $('#ed-out').onclick = function () { if (S.dirty && !confirm('還有未儲存的修改，確定要登出並放棄嗎？')) return; S.dirty = false; location.reload(); };
+    window.addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+    document.addEventListener('scroll', function () { if (cur) place(); }, { passive: true });
+    window.addEventListener('resize', function () { if (cur) place(); });
+    if (!cfgGet().token) status('尚未設定 GitHub 權杖，儲存前請先按「GitHub 設定」貼上。');
+  }
+
+  function depth(e) { var d = 0; while (e) { d++; e = e.parentElement; } return d; }
+  function pick(t) {
+    if (!t.closest) return null;
+    var best = null, bd = -1;
+    BLOCKS.forEach(function (b) {
+      var el = t.closest(b[0]);
+      if (el && el.closest('#site') && depth(el) > bd) { best = { el: el, type: b[1] }; bd = depth(el); }
+    });
+    return best;
+  }
+  function onSiteClick(e) {
+    var a = e.target.closest && e.target.closest('a'); if (a) e.preventDefault();
+    var p = pick(e.target);
+    if (!p) { hideTools(); return; }
+    select(p.el, p.type);
+  }
+  function typeOf(el) {
+    for (var i = 0; i < BLOCKS.length; i++) if (el.matches(BLOCKS[i][0])) return BLOCKS[i][1];
+    return null;
+  }
+  function hideTools() { if (cur) cur.el.classList.remove('ed-sel'); cur = null; if (tools) tools.classList.remove('on'); }
+  function btn(label, fn, cls) { var b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (cls) b.className = cls; b.onmousedown = function (e) { e.preventDefault(); }; b.onclick = function (e) { e.stopPropagation(); fn(); }; return b; }
+
+  function select(el, type) {
+    if (cur) cur.el.classList.remove('ed-sel');
+    cur = { el: el, type: type };
+    el.classList.add('ed-sel');
+    tools.innerHTML = '';
+    var t = type;
+    if (t === 'img') {
+      tools.appendChild(btn('換照片', function () { pickImages(false, function (list) { replaceImg(el, list[0]); }); }));
+      tools.appendChild(btn('←', function () { move(el, -1); }));
+      tools.appendChild(btn('→', function () { move(el, 1); }));
+    } else {
+      if (t !== 'link') { tools.appendChild(btn('↑', function () { move(el, -1); })); tools.appendChild(btn('↓', function () { move(el, 1); })); }
+      if (t === 'link') tools.appendChild(btn('改連結', function () {
+        var v = prompt('連結（例如 #awards 或 https://…）', el.getAttribute('href') || ''); if (v !== null) { el.setAttribute('href', v.trim()); dirty(); }
+      }));
+      if (t === 'chip') tools.appendChild(btn('換顏色', function () {
+        var cs = ['g', 's', 'b', '']; var i = 0; for (var k = 0; k < 3; k++) if (el.classList.contains(cs[k])) i = k + 1;
+        cs.forEach(function (c) { if (c) el.classList.remove(c); }); var n = cs[(i) % 4]; if (n) el.classList.add(n); dirty();
+      }));
+      if (t === 'entry' || t === 'card') tools.appendChild(btn('加照片', function () { pickImages(true, function (list) { addPhotos(el, list); }); }));
+      if (t !== 'link') tools.appendChild(btn('複製', function () { dup(el); }));
+    }
+    if (t !== 'link' || (el.closest('nav') || el.matches('a.btn'))) tools.appendChild(btn('刪除', function () { del(el); }, 'del'));
+    var up = el.parentElement && el.parentElement.closest(BLOCK_SEL.replace('img[data-asset],', ''));
+    if (up && up.closest('#site') && t !== 'section') tools.appendChild(btn('選上一層', function () { select(up, typeOf(up)); }));
+    tools.classList.add('on');
+    place();
+  }
+  function place() {
+    if (!cur) return;
+    var r = cur.el.getBoundingClientRect(), th = tools.offsetHeight || 34, bh = bar.offsetHeight + 8;
+    var top = r.top - th - 6; if (top < bh) top = Math.min(r.bottom + 6, window.innerHeight - th - 6); if (top < bh) top = bh;
+    var left = Math.max(6, Math.min(r.left, window.innerWidth - tools.offsetWidth - 6));
+    tools.style.top = (top + window.scrollY) + 'px'; tools.style.left = (left + window.scrollX) + 'px';
+  }
+  function move(el, d) {
+    var sib = d < 0 ? el.previousElementSibling : el.nextElementSibling; if (!sib) return;
+    if (d < 0) el.parentNode.insertBefore(el, sib); else el.parentNode.insertBefore(sib, el);
+    dirty(); place();
+  }
+  function dup(el) {
+    var c = el.cloneNode(true); c.classList.remove('ed-sel'); if (!c.getAttribute('class')) c.removeAttribute('class');
+    c.querySelectorAll('.ed-sel').forEach(function (x) { x.classList.remove('ed-sel'); });
+    el.after(c); dirty(); select(c, typeOf(c));
+  }
+  function del(el) {
+    if (!confirm('確定要刪除這個項目嗎？')) return;
+    var par = el.parentElement; el.remove();
+    if (par && par.classList.contains('thumbs') && !par.querySelector('img')) par.remove();
+    hideTools(); dirty();
+  }
+
+  /* images */
+  function newId() { return C.hex(C.rnd(8)); }
+  function pickImages(multi, cb) {
+    var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = !!multi;
+    inp.onchange = async function () {
+      var out = [];
+      try {
+        status('壓縮照片中…');
+        for (var i = 0; i < inp.files.length; i++) out.push(await compress(inp.files[i]));
+        status('');
+        cb(out);
+      } catch (e) { status('照片處理失敗：' + e.message, 'err'); }
+    };
+    inp.click();
+  }
+  async function compress(file) {
+    var bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    var w = bmp.width, h = bmp.height, MAXW = 1600;
+    if (w > MAXW) { h = Math.round(h * MAXW / w); w = MAXW; }
+    var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    var cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(bmp, 0, 0, w, h);
+    var blob = await new Promise(function (r) { cv.toBlob(r, 'image/jpeg', 0.8); });
+    if (!blob) throw new Error('無法轉成 JPG');
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), name: file.name };
+  }
+  function regAsset(item) {
+    var id = newId(), url = URL.createObjectURL(new Blob([item.bytes], { type: 'image/jpeg' }));
+    S.assets.set(id, { bytes: item.bytes, url: url, remote: false });
+    return { id: id, url: url };
+  }
+  function replaceImg(img, item) {
+    var a = regAsset(item); img.setAttribute('data-asset', a.id); img.src = a.url; dirty(); place();
+  }
+  function addPhotos(el, list) {
+    var th = el.querySelector('.thumbs');
+    if (!th) { th = document.createElement('div'); th.className = 'thumbs'; if (el.classList.contains('card')) th.style.marginTop = '10px'; el.appendChild(th); }
+    list.forEach(function (it) {
+      var a = regAsset(it), im = document.createElement('img');
+      im.setAttribute('data-zoom', ''); im.setAttribute('data-asset', a.id); im.alt = ''; im.src = a.url;
+      if (el.classList.contains('card')) im.setAttribute('style', 'width:100%;height:120px');
+      th.appendChild(im);
+    });
+    dirty(); place();
+  }
+
+  /* modals */
+  function modal(html) {
+    var m = document.createElement('div'); m.className = 'ed-modal';
+    m.innerHTML = '<div class="box">' + html + '</div>';
+    m.addEventListener('mousedown', function (e) { if (e.target === m) m.remove(); });
+    document.body.appendChild(m); return m;
+  }
+  function pwOk(pw, other) {
+    if (pw.length < 8) return '密碼至少 8 個字元（建議 12 個字元以上、英文加數字）';
+    if (pw === other) return '訪客密碼與管理密碼不能相同';
+    return '';
+  }
+  function guestModal() {
+    var m = modal('<h3>訪客密碼</h3><p>訪客用這個密碼只能「看」網站，不能修改。' + (S.guestPw ? '目前已設定訪客密碼。' : '目前尚未設定訪客密碼，只有管理密碼能進入。') + '</p>' +
+      (S.guestPw ? '<p>目前密碼：<span id="gcur">••••••••</span> <button id="gshow" type="button">顯示</button></p>' : '') +
+      '<label>新的訪客密碼</label><input id="gp1" type="text" autocomplete="off" placeholder="至少 8 個字元">' +
+      '<p class="warn">提醒：密碼越長越安全；只有數字的密碼可能被有心人離線猜出。</p>' +
+      '<div class="row"><button class="pri" id="gok" type="button">設定並儲存</button>' + (S.guestPw ? '<button id="grm" type="button">移除訪客密碼</button>' : '') + '<button id="gcancel" type="button">取消</button></div><p id="gerr" class="warn"></p>');
+    if (S.guestPw) $('#gshow', m).onclick = function () { $('#gcur', m).textContent = S.guestPw; };
+    $('#gcancel', m).onclick = function () { m.remove(); };
+    $('#gok', m).onclick = function () {
+      var v = $('#gp1', m).value, e = pwOk(v, S.adminPw); if (e) { $('#gerr', m).textContent = e; return; }
+      S.guestPw = v; S.rotate = true; dirty(); m.remove(); save();
+    };
+    var rm = $('#grm', m); if (rm) rm.onclick = function () { if (!confirm('移除後，原本的訪客就進不去了。確定嗎？')) return; S.guestPw = null; S.rotate = true; dirty(); m.remove(); save(); };
+  }
+  function adminModal() {
+    var m = modal('<h3>更換管理密碼</h3><p>更換後，請用新密碼登入管理模式。</p><label>新的管理密碼</label><input id="ap1" type="password" autocomplete="new-password"><label>再輸入一次</label><input id="ap2" type="password" autocomplete="new-password">' +
+      '<p class="warn">建議 12 個字元以上、英文加數字；只有數字的密碼可能被有心人離線猜出。</p>' +
+      '<div class="row"><button class="pri" id="aok" type="button">更換並儲存</button><button id="acancel" type="button">取消</button></div><p id="aerr" class="warn"></p>');
+    $('#acancel', m).onclick = function () { m.remove(); };
+    $('#aok', m).onclick = function () {
+      var a = $('#ap1', m).value, b = $('#ap2', m).value;
+      if (a !== b) { $('#aerr', m).textContent = '兩次輸入不一致'; return; }
+      var e = pwOk(a, S.guestPw); if (e) { $('#aerr', m).textContent = e; return; }
+      S.adminPw = a; S.rotate = true; dirty(); m.remove(); save();
+    };
+  }
+  function ghModal() {
+    var c = cfgGet();
+    var m = modal('<h3>GitHub 設定</h3><p>權杖只存在這台裝置的瀏覽器裡，不會放進網站或 repo。換新裝置時在這裡貼一次。</p>' +
+      '<label>GitHub 帳號</label><input id="go" value="' + (c.owner || '') + '"><label>Repo 名稱</label><input id="gr" value="' + (c.repo || '') + '">' +
+      '<label>權杖（Fine-grained token）' + (c.token ? '：已設定，留空表示不變' : '') + '</label><input id="gt" type="password" autocomplete="off" placeholder="github_pat_…">' +
+      '<div class="row"><button class="pri" id="gsave" type="button">儲存並測試</button>' + (c.token ? '<button id="gclr" type="button">清除權杖</button>' : '') + '<button id="gx" type="button">關閉</button></div><p id="gres"></p>');
+    $('#gx', m).onclick = function () { m.remove(); };
+    var clr = $('#gclr', m); if (clr) clr.onclick = function () { c.token = ''; cfgSet(c); m.remove(); status('已清除這台裝置上的權杖'); };
+    $('#gsave', m).onclick = async function () {
+      var n = { owner: $('#go', m).value.trim(), repo: $('#gr', m).value.trim(), token: $('#gt', m).value.trim() || c.token || '' };
+      cfgSet(n); var r = $('#gres', m); r.textContent = '測試中…';
+      try { await GH.test(n); r.textContent = '連線成功，有寫入權限。'; status('GitHub 設定完成', 'ok'); }
+      catch (e) { r.textContent = '失敗：' + e.message; }
+    };
+  }
+
+  /* save */
+  function serialize() {
+    var c = $('#site').cloneNode(true);
+    c.querySelectorAll('[contenteditable]').forEach(function (e) { e.removeAttribute('contenteditable'); e.removeAttribute('spellcheck'); });
+    c.querySelectorAll('.ed-sel').forEach(function (e) { e.classList.remove('ed-sel'); if (!e.getAttribute('class')) e.removeAttribute('class'); });
+    c.querySelectorAll('img[data-asset]').forEach(function (i) { i.removeAttribute('src'); });
+    c.querySelectorAll('script,iframe,object,embed').forEach(function (e) { e.remove(); });
+    c.querySelectorAll('*').forEach(function (e) { Array.prototype.slice.call(e.attributes).forEach(function (a) { if (/^on/i.test(a.name)) e.removeAttribute(a.name); }); });
+    return c.innerHTML;
+  }
+  async function save() {
+    if (S.saving) return;
+    var cfg = cfgGet();
+    if (!cfg.token || !cfg.owner || !cfg.repo) { status('請先設定 GitHub 權杖', 'err'); ghModal(); return; }
+    S.saving = true; $('#ed-save').disabled = true;
+    try {
+      hideTools();
+      status('加密中…');
+      var html = serialize();
+      var ids = {}; html.replace(/data-asset="([0-9a-f]+)"/g, function (_, id) { ids[id] = 1; });
+      var rotate = S.rotate, raw = rotate ? C.newKey() : S.raw, epoch = rotate ? C.hex(C.rnd(6)) : S.epoch;
+      var key = rotate ? await C.importKey(raw) : S.key;
+      var manifest = await C.makeManifest({ raw: raw, adminPw: S.adminPw, guestPw: S.guestPw, epoch: epoch, content: { html: html, title: S.title, gp: S.guestPw } });
+      var files = [{ path: 'data/c.json', bytes: enc.encode(JSON.stringify(manifest)) }];
+      var keep = new Set();
+      var newRemote = [];
+      for (var id in ids) {
+        var a = S.assets.get(id);
+        if (!a) throw new Error('有照片還沒載入完成，請稍候再儲存');
+        var p = 'data/a/' + id + '.bin'; keep.add(p);
+        if (rotate || !a.remote) { files.push({ path: p, bytes: await C.encAsset(key, id, a.bytes) }); newRemote.push(id); }
+      }
+      status('上傳到 GitHub…');
+      var res = await GH.commit(cfg, files, { keep: keep, message: 'Update content' });
+      newRemote.forEach(function (i) { S.assets.get(i).remote = true; });
+      S.raw = raw; S.key = key; S.epoch = epoch; S.rotate = false; S.dirty = false; S.manifest = manifest;
+      $('#ed-save').classList.remove('dirty');
+      status('已儲存到 GitHub，等待網站更新（約 1 分鐘）…', 'ok');
+      waitLive(manifest.d);
+    } catch (e) {
+      status('儲存失敗：' + (e.message || e), 'err');
+    } finally { S.saving = false; $('#ed-save').disabled = false; }
+  }
+  async function waitLive(d) {
+    var t0 = Date.now();
+    while (Date.now() - t0 < 240000) {
+      await new Promise(function (r) { setTimeout(r, 6000); });
+      try {
+        var m = await fetchManifest();
+        if (m.d === d) { status('✓ 已儲存，網站已更新上線（' + new Date().toLocaleTimeString() + '）', 'ok'); return; }
+      } catch (e) {}
+      if (S.dirty) return;
+    }
+    status('已儲存到 GitHub；網站更新可能再等幾分鐘才會看到', 'ok');
+  }
+})();
