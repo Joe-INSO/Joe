@@ -101,21 +101,21 @@ footer{border-top:1px solid var(--line);color:var(--mute);letter-spacing:.06em}
 .gscan{position:absolute;left:0;right:0;top:0;height:2px;z-index:0;background:linear-gradient(90deg,transparent,var(--acc),transparent);box-shadow:0 0 24px var(--acc);opacity:0;pointer-events:none}
 #gate.intro .gscan{animation:gscan 1.4s ease-in-out .1s 1}
 @keyframes gscan{0%{top:0;opacity:0}15%{opacity:1}85%{opacity:1}100%{top:100%;opacity:0}}
-.glock{width:84px;height:84px;display:block;margin:0 auto 10px;overflow:visible;fill:none;stroke:var(--acc);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 8px var(--glow))}
+.glock{width:84px;height:84px;display:block;margin:0 auto 10px;color:var(--acc);filter:drop-shadow(0 0 8px var(--glow));transition:color .2s}
+.glock svg{width:100%;height:100%;display:block;overflow:visible}
 .glock .gring{stroke-opacity:.35;transform-origin:50% 50%}
 .glock .gbody{fill:rgba(34,224,107,.08)}
 .glock .gshackle{transform-origin:68% 45%;transition:transform .45s cubic-bezier(.3,1.4,.5,1)}
-.glock .gkey{fill:var(--acc);stroke:none}
 #gate.intro .glock .gring,#gate.intro .glock .gshackle,#gate.intro .glock .gbody{stroke-dasharray:100;stroke-dashoffset:100;animation:gdraw 1s ease-out forwards}
 #gate.intro .glock .gshackle{animation-delay:.25s}
 #gate.intro .glock .gbody{animation-delay:.5s}
 @keyframes gdraw{to{stroke-dashoffset:0}}
-#gate.intro #gf{opacity:0;animation:gfin .5s ease-out .9s forwards}
+#gate.intro #gf > :not(.glock){opacity:0;animation:gfin .5s ease-out .9s forwards}
 @keyframes gfin{to{opacity:1}}
 #gate.busy .glock .gring{stroke-opacity:1;stroke-dasharray:18 82;animation:gspin .8s linear infinite}
 @keyframes gspin{to{transform:rotate(360deg)}}
-#gate.bad .glock{stroke:#ff5d5d;filter:drop-shadow(0 0 10px rgba(255,93,93,.6))}
-#gate.bad .glock .gkey{fill:#ff5d5d}
+#gate.bad .glock{color:#ff5d5d;filter:drop-shadow(0 0 10px rgba(255,93,93,.6))}
+#gate.bad .glock .gbody{fill:rgba(255,93,93,.1)}
 #gf.shake{animation:gshake .45s cubic-bezier(.36,.07,.19,.97)}
 @keyframes gshake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-8px)}40%,60%{transform:translateX(8px)}}
 #gate.unlock .glock .gshackle{transform:translateY(-9px) rotate(-28deg)}
@@ -128,7 +128,7 @@ footer{border-top:1px solid var(--line);color:var(--mute);letter-spacing:.06em}
 #gskip{position:absolute;right:16px;top:16px;z-index:5;background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--mute);border-radius:99px;padding:6px 14px;font-size:13px;cursor:pointer;display:none}
 #gate.intro #gskip{display:block}
 @media(max-width:720px){.glock{width:68px;height:68px}.ggrid{opacity:.4}}
-@media(prefers-reduced-motion:reduce){.gbg,.ggrid::before,.gscan,#gate .glock *,#gate #gf,#gate{animation:none!important;transition:none!important}#gate.intro #gf{opacity:1}#gate.intro .glock *{stroke-dashoffset:0!important}#gfx{display:none}}
+@media(prefers-reduced-motion:reduce){.gbg,.ggrid::before,.gscan,#gate .glock *,#gate #gf,#gate{animation:none!important;transition:none!important}#gate.intro #gf > *{opacity:1!important}#gate.intro .glock *{stroke-dashoffset:0!important}#gfx{display:none}}
 
 /* guest manager */
 .ed-modal .grow{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:rgba(255,255,255,.03)}
