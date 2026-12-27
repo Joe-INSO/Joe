@@ -14,6 +14,30 @@
     if (!r.ok) throw new Error('load');
     return r.json();
   }
+  /* show/hide eye for password fields (keeps typed text, caret and focus) */
+  var EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/><path class="sl" d="M3 3l18 18"/></svg>';
+  function eyeify(inp) {
+    if (!inp || inp.getAttribute('data-eyed')) return inp;
+    inp.setAttribute('data-eyed', '1');
+    inp.type = 'password';
+    inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('autocorrect', 'off'); inp.setAttribute('spellcheck', 'false');
+    var w = document.createElement('span'); w.className = 'pwwrap';
+    inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'eye'; b.setAttribute('aria-label', '顯示密碼'); b.setAttribute('aria-pressed', 'false'); b.innerHTML = EYE;
+    w.appendChild(b);
+    function set(show) {
+      var s = inp.selectionStart, e = inp.selectionEnd;
+      inp.type = show ? 'text' : 'password';
+      b.classList.toggle('on', show); b.setAttribute('aria-pressed', show ? 'true' : 'false'); b.setAttribute('aria-label', show ? '隱藏密碼' : '顯示密碼');
+      try { if (s != null) inp.setSelectionRange(s, e); } catch (x) {}
+    }
+    inp._eye = set;
+    b.addEventListener('pointerdown', function (ev) { ev.preventDefault(); });
+    b.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+    b.addEventListener('click', function () { set(inp.type === 'password'); inp.focus(); });
+    return inp;
+  }
+  eyeify($('#gpw'));
   function gmsg(t, ok) { var m = $('#gmsg'); m.textContent = t || ''; m.className = ok ? 'ok' : ''; }
 
   $('#gf').addEventListener('submit', async function (ev) {
@@ -60,6 +84,7 @@
       fillAge();
       await Gate.unlock();
       $('#site').hidden = false;
+      fit(); window.addEventListener('resize', fit); window.addEventListener('load', fit); setTimeout(fit, 600);
       $('#gate').remove();
       Gate.destroy();
       loadImages();
@@ -116,7 +141,7 @@
 
   function status(t, cls) { var s = $('#ed-st'); if (!s) return; s.textContent = t || ''; s.className = cls || ''; }
   function dirty() { S.dirty = true; var b = $('#ed-save'); if (b) b.classList.add('dirty'); }
-  function fit() { var h = bar.offsetHeight; document.documentElement.style.setProperty('--edh', h + 'px'); }
+  function fit() { var n = $('#site header.nav'); if (n) document.documentElement.style.setProperty('--navh', n.offsetHeight + 'px'); }
   function cfgGet() {
     var c = {}; try { c = JSON.parse(localStorage.getItem('pf_gh') || '{}'); } catch (e) {}
     if (!c.owner || !c.repo) {
@@ -162,7 +187,6 @@
       '<span id="ed-st">點文字直接修改；點區塊或照片會出現工具列。改完按「儲存」。</span></div>' +
       '<div id="ed-tools"></div>';
     bar = $('#ed-bar'); tools = $('#ed-tools');
-    fit(); window.addEventListener('resize', fit);
     var site = $('#site');
     site.querySelectorAll(TEXT_SEL).forEach(function (e) { e.setAttribute('contenteditable', 'true'); e.setAttribute('spellcheck', 'false'); });
     site.addEventListener('input', dirty);
@@ -244,7 +268,7 @@
   }
   function place() {
     if (!cur) return;
-    var r = cur.el.getBoundingClientRect(), th = tools.offsetHeight || 34, bh = bar.offsetHeight + 8;
+    var r = cur.el.getBoundingClientRect(), th = tools.offsetHeight || 34, nv = $('#site header.nav'), bh = (nv ? Math.max(0, nv.getBoundingClientRect().bottom) : 0) + 8;
     var top = r.top - th - 6; if (top < bh) top = Math.min(r.bottom + 6, window.innerHeight - th - 6); if (top < bh) top = bh;
     var left = Math.max(6, Math.min(r.left, window.innerWidth - tools.offsetWidth - 6));
     tools.style.top = (top + window.scrollY) + 'px'; tools.style.left = (left + window.scrollX) + 'px';
@@ -315,6 +339,7 @@
     var m = document.createElement('div'); m.className = 'ed-modal';
     m.innerHTML = '<div class="box">' + html + '</div>';
     m.addEventListener('mousedown', function (e) { if (e.target === m) m.remove(); });
+    m.querySelectorAll('input[type=password],input[data-eye]').forEach(eyeify);
     document.body.appendChild(m); return m;
   }
   function pwOk(pw, other) {
@@ -344,7 +369,7 @@
     var m = modal('<h3>訪客密碼</h3><p>訪客只能「看」網站，不能修改。可以建立多組，各自設定名稱與期限，也能單獨刪除。</p>' +
       '<div id="glist"></div><h3 style="margin-top:16px">新增訪客密碼</h3>' +
       '<label>名稱／備註（例如：誰、用在哪）</label><input id="gname" autocomplete="off" placeholder="例如：○○大學老師">' +
-      '<label>密碼</label><div class="row"><input id="gpw1" type="text" autocomplete="off" placeholder="至少 8 個字元" style="flex:1"><button id="ggen" type="button">隨機產生</button><button id="gcopy" type="button">複製</button></div><p id="gcmsg" class="gmeta"></p>' +
+      '<label>密碼</label><div class="row"><input id="gpw1" data-eye="1" type="text" autocomplete="off" placeholder="至少 8 個字元"><button id="ggen" type="button">隨機產生</button><button id="gcopy" type="button">複製</button></div><p id="gcmsg" class="gmeta"></p>' +
       '<label>期限</label><select id="gmode"><option value="p">永久</option><option value="t">指定到期時間</option></select>' +
       '<div id="gtime" hidden><label>到期時間（台灣時間，到該時整點起無法登入）</label><div class="row"><input id="gdate" type="date" value="' + d7.year + '-' + d7.month + '-' + d7.day + '"><select id="ghour">' + hours + '</select></div></div>' +
       '<p class="warn">密碼越長越安全；只有數字的密碼可能被有心人離線猜出。</p>' +
@@ -373,12 +398,12 @@
       }
     });
     $('#gclose', m).onclick = function () { m.remove(); };
-    $('#ggen', m).onclick = function () { $('#gpw1', m).value = genPw(); $('#gcmsg', m).textContent = '已產生（英文＋數字，已避開 0/O、1/l/I）。可直接修改，記得按「複製」。'; };
+    $('#ggen', m).onclick = function () { $('#gpw1', m).value = genPw(); if ($('#gpw1', m)._eye) $('#gpw1', m)._eye(true); $('#gcmsg', m).textContent = '已產生（英文＋數字，已避開 0/O、1/l/I）。可直接修改，記得按「複製」。'; };
     $('#gcopy', m).onclick = function () {
       var v = $('#gpw1', m).value, msg = $('#gcmsg', m);
       if (!v) { msg.textContent = '請先輸入或產生密碼。'; return; }
       function ok() { msg.textContent = '已複製到剪貼簿。'; }
-      function old() { var i = $('#gpw1', m); i.focus(); i.select(); try { document.execCommand('copy') ? ok() : msg.textContent = '請手動複製（已選取）。'; } catch (e) { msg.textContent = '請手動複製（已選取）。'; } }
+      function old() { var i = $('#gpw1', m); if (i._eye) i._eye(true); i.focus(); i.select(); try { document.execCommand('copy') ? ok() : msg.textContent = '請手動複製（已選取）。'; } catch (e) { msg.textContent = '請手動複製（已選取）。'; } }
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(ok, old); else old();
     };
     $('#gmode', m).onchange = function () { $('#gtime', m).hidden = this.value !== 't'; };
