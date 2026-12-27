@@ -330,9 +330,13 @@
   }
   function fmtX(ms, min) { var p = tpe(ms); return p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + (min ? ':' + p.minute : ' 時'); }
   function genPw() {
-    var al = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = C.rnd(14), s = '';
-    for (var i = 0; i < 14; i++) s += al[b[i] % al.length];
-    return s;
+    /* 16 chars, no look-alikes (0 O 1 l I), always >=1 letter AND >=1 digit */
+    var L = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ', D = '23456789', al = L + D, n = 16, b = C.rnd(n * 2), a = [], i, j, t;
+    for (i = 0; i < n; i++) a.push(al[b[i] % al.length]);
+    a[0] = L[b[n] % L.length]; a[1] = D[b[n + 1] % D.length];
+    for (i = n - 1; i > 0; i--) { j = b[n + (i % n)] % (i + 1); t = a[i]; a[i] = a[j]; a[j] = t; }
+    var s = a.join('');
+    return /[A-Za-z]/.test(s) && /[0-9]/.test(s) ? s : genPw();
   }
   function guestModal() {
     var d7 = tpe(Date.now() + 7 * 864e5), hours = '';
@@ -340,7 +344,7 @@
     var m = modal('<h3>訪客密碼</h3><p>訪客只能「看」網站，不能修改。可以建立多組，各自設定名稱與期限，也能單獨刪除。</p>' +
       '<div id="glist"></div><h3 style="margin-top:16px">新增訪客密碼</h3>' +
       '<label>名稱／備註（例如：誰、用在哪）</label><input id="gname" autocomplete="off" placeholder="例如：○○大學老師">' +
-      '<label>密碼</label><div class="row"><input id="gpw1" type="text" autocomplete="off" placeholder="至少 8 個字元" style="flex:1"><button id="ggen" type="button">隨機產生</button></div>' +
+      '<label>密碼</label><div class="row"><input id="gpw1" type="text" autocomplete="off" placeholder="至少 8 個字元" style="flex:1"><button id="ggen" type="button">隨機產生</button><button id="gcopy" type="button">複製</button></div><p id="gcmsg" class="gmeta"></p>' +
       '<label>期限</label><select id="gmode"><option value="p">永久</option><option value="t">指定到期時間</option></select>' +
       '<div id="gtime" hidden><label>到期時間（台灣時間，到該時整點起無法登入）</label><div class="row"><input id="gdate" type="date" value="' + d7.year + '-' + d7.month + '-' + d7.day + '"><select id="ghour">' + hours + '</select></div></div>' +
       '<p class="warn">密碼越長越安全；只有數字的密碼可能被有心人離線猜出。</p>' +
@@ -369,7 +373,14 @@
       }
     });
     $('#gclose', m).onclick = function () { m.remove(); };
-    $('#ggen', m).onclick = function () { $('#gpw1', m).value = genPw(); };
+    $('#ggen', m).onclick = function () { $('#gpw1', m).value = genPw(); $('#gcmsg', m).textContent = '已產生（英文＋數字，已避開 0/O、1/l/I）。可直接修改，記得按「複製」。'; };
+    $('#gcopy', m).onclick = function () {
+      var v = $('#gpw1', m).value, msg = $('#gcmsg', m);
+      if (!v) { msg.textContent = '請先輸入或產生密碼。'; return; }
+      function ok() { msg.textContent = '已複製到剪貼簿。'; }
+      function old() { var i = $('#gpw1', m); i.focus(); i.select(); try { document.execCommand('copy') ? ok() : msg.textContent = '請手動複製（已選取）。'; } catch (e) { msg.textContent = '請手動複製（已選取）。'; } }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(ok, old); else old();
+    };
     $('#gmode', m).onchange = function () { $('#gtime', m).hidden = this.value !== 't'; };
     $('#gadd', m).onclick = function () {
       var name = $('#gname', m).value.trim(), pw = $('#gpw1', m).value, er = pwOk(pw, S.adminPw), x = null;

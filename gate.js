@@ -36,8 +36,11 @@
     while (pts.length < n) pts.push({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - .5) * .35, vy: (Math.random() - .5) * .35, r: Math.random() * 1.4 + .6 });
     pts.length = n;
   }
+  var skip = 0;
   function frame() {
     if (!alive) return;
+    raf = requestAnimationFrame(frame);
+    if (W < 720 && (skip ^= 1)) return; /* ~30 fps on phones: smooth but cool */
     cx.clearRect(0, 0, W, H);
     var link = W < 720 ? 90 : 130, i, j, a, b, dx, dy, d;
     for (i = 0; i < pts.length; i++) {
@@ -54,9 +57,28 @@
       }
       cx.fillStyle = 'rgba(120,255,170,.55)'; cx.beginPath(); cx.arc(a.x, a.y, a.r, 0, 6.2832); cx.fill();
     }
-    raf = requestAnimationFrame(frame);
   }
-  if (cx && !reduce) { size(); window.addEventListener('resize', size); raf = requestAnimationFrame(frame); }
+  if (cx && !reduce) {
+    size(); window.addEventListener('resize', size); raf = requestAnimationFrame(frame);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { cancelAnimationFrame(raf); } else if (alive) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); }
+    });
+  }
+
+  /* ---- parallax: pointer / finger (and tilt on Android); eased, stops when still ---- */
+  var tx = 0, ty = 0, qx = 0, qy = 0, pr = 0;
+  function par() {
+    qx += (tx - qx) * .08; qy += (ty - qy) * .08;
+    gate.style.setProperty('--px', qx.toFixed(3)); gate.style.setProperty('--py', qy.toFixed(3));
+    pr = (Math.abs(tx - qx) > .002 || Math.abs(ty - qy) > .002) && alive ? requestAnimationFrame(par) : 0;
+  }
+  function aim(x, y) { tx = Math.max(-1, Math.min(1, x)); ty = Math.max(-1, Math.min(1, y)); if (!pr) pr = requestAnimationFrame(par); }
+  if (!reduce) {
+    gate.addEventListener('pointermove', function (e) { aim((e.clientX / window.innerWidth - .5) * 2, (e.clientY / window.innerHeight - .5) * 2); }, { passive: true });
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function' && 'ontouchstart' in window) {
+      window.addEventListener('deviceorientation', function (e) { if (e.gamma != null) aim(e.gamma / 25, (e.beta - 45) / 25); }, { passive: true });
+    }
+  }
 
   /* ---- states used by app.js ---- */
   function busy(on) { gate.classList.toggle('busy', !!on); }
