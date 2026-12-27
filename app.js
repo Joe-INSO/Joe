@@ -3,7 +3,9 @@
   var C = window.PF, GH = window.PFGH;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var enc = new TextEncoder(), dec = new TextDecoder();
-  var S = { role: null, raw: null, key: null, adminPw: null, guestPw: null, title: 'Portfolio', epoch: '', assets: new Map(), dirty: false, rotate: false, editing: false, manifest: null, saving: false, tok: null, tokP: null, tokRewrap: false };
+  var Gate = window.PFGate || { busy: function () {}, fail: function () {}, unlock: function () { return Promise.resolve(); }, destroy: function () {} };
+  function newId() { return C.hex(C.rnd(8)); }
+  var S = { adm: null, guests: [], slots: [], gs: null, px: false, role: null, raw: null, key: null, adminPw: null, guestPw: null, title: 'Portfolio', epoch: '', assets: new Map(), dirty: false, rotate: false, editing: false, manifest: null, saving: false, tok: null, tokP: null, tokRewrap: false };
 
   /* ---------------- gate ---------------- */
   var fails = 0;
@@ -20,28 +22,50 @@
     var btn = $('#gbtn'); btn.disabled = true; gmsg('解密中…', true);
     await new Promise(function (r) { setTimeout(r, 40); });
     try {
+      Gate.busy(true);
       var m = await fetchManifest();
       var res = await C.openManifest(m, pw);
       if (!res) {
         fails++;
+        Gate.busy(false); Gate.fail();
         gmsg('密碼不正確');
         await new Promise(function (r) { setTimeout(r, Math.min(fails, 5) * 800); });
+        $('#gpw').select();
+        return;
+      }
+      if (res.role === 'guest' && res.x && Date.now() >= res.x) {
+        Gate.busy(false); Gate.fail();
+        gmsg('密碼已過期');
+        await new Promise(function (r) { setTimeout(r, 1200); });
         $('#gpw').select();
         return;
       }
       S.role = res.role; S.raw = res.raw; S.manifest = m; S.epoch = m.ep || '';
       S.key = await C.importKey(res.raw);
       var content = await C.readContent(m, S.key);
-      if (res.role === 'admin') { S.adminPw = pw; S.guestPw = content.gp || null; }
+      if (res.role === 'admin') {
+        S.adminPw = pw; S.adm = res.adm; S.px = !!m.px;
+        S.slots = (m.v === 2 && m.sl) ? m.sl : [];
+        S.gs = m.gs || C.b64e(C.rnd(16));
+        if (res.adm && m.ad) S.guests = ((await C.readAdmin(res.adm, m)) || {}).guests || [];
+        else {
+          // upgrade from the old single-guest format on the first save
+          S.adm = C.newKey(); S.guests = [];
+          if (content.gp) S.guests.push({ id: newId(), name: '訪客', pw: content.gp, created: Date.now(), x: null });
+        }
+      }
       S.title = content.title || 'Portfolio';
       document.title = S.title;
       $('#site').innerHTML = content.html;
       fillAge();
+      await Gate.unlock();
       $('#site').hidden = false;
       $('#gate').remove();
+      Gate.destroy();
       loadImages();
       if (res.role === 'admin') startAdmin();
     } catch (e) {
+      Gate.busy(false);
       gmsg('發生錯誤：' + (e && e.message === 'load' ? '無法載入網站資料' : '解密失敗'));
     } finally { btn.disabled = false; }
   });
@@ -118,6 +142,7 @@
       } catch (e) {}
     })();
     S.tokP.then(function () {
+      if (S.px) { S.rotate = true; dirty(); status('有訪客密碼已過期並被自動移除。請按「儲存」更換內容金鑰，舊訪客才看不到之後的新內容。', 'ok'); return; }
       if (S.tok && !S.saving) status('已自動取得 GitHub 權限，可直接儲存。', 'ok');
       else if (!cfgGet().token) status('尚未設定 GitHub 權杖，儲存前請先按「GitHub 設定」貼上。');
     });
@@ -239,7 +264,6 @@
   }
 
   /* images */
-  function newId() { return C.hex(C.rnd(8)); }
   function pickImages(multi, cb) {
     var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = !!multi;
     inp.onchange = async function () {
@@ -295,19 +319,68 @@
     if (pw === other) return '訪客密碼與管理密碼不能相同';
     return '';
   }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function tpe(ms) {
+    var o = {}; new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      .formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+    return o;
+  }
+  function fmtX(ms, min) { var p = tpe(ms); return p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + (min ? ':' + p.minute : ' 時'); }
+  function genPw() {
+    var al = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = C.rnd(14), s = '';
+    for (var i = 0; i < 14; i++) s += al[b[i] % al.length];
+    return s;
+  }
   function guestModal() {
-    var m = modal('<h3>訪客密碼</h3><p>訪客用這個密碼只能「看」網站，不能修改。' + (S.guestPw ? '目前已設定訪客密碼。' : '目前尚未設定訪客密碼，只有管理密碼能進入。') + '</p>' +
-      (S.guestPw ? '<p>目前密碼：<span id="gcur">••••••••</span> <button id="gshow" type="button">顯示</button></p>' : '') +
-      '<label>新的訪客密碼</label><input id="gp1" type="text" autocomplete="off" placeholder="至少 8 個字元">' +
-      '<p class="warn">提醒：密碼越長越安全；只有數字的密碼可能被有心人離線猜出。</p>' +
-      '<div class="row"><button class="pri" id="gok" type="button">設定並儲存</button>' + (S.guestPw ? '<button id="grm" type="button">移除訪客密碼</button>' : '') + '<button id="gcancel" type="button">取消</button></div><p id="gerr" class="warn"></p>');
-    if (S.guestPw) $('#gshow', m).onclick = function () { $('#gcur', m).textContent = S.guestPw; };
-    $('#gcancel', m).onclick = function () { m.remove(); };
-    $('#gok', m).onclick = function () {
-      var v = $('#gp1', m).value, e = pwOk(v, S.adminPw); if (e) { $('#gerr', m).textContent = e; return; }
-      S.guestPw = v; S.rotate = true; dirty(); m.remove(); save();
+    var d7 = tpe(Date.now() + 7 * 864e5), hours = '';
+    for (var h = 0; h < 24; h++) hours += '<option value="' + h + '"' + (h === 23 ? ' selected' : '') + '>' + (h < 10 ? '0' : '') + h + ' 時</option>';
+    var m = modal('<h3>訪客密碼</h3><p>訪客只能「看」網站，不能修改。可以建立多組，各自設定名稱與期限，也能單獨刪除。</p>' +
+      '<div id="glist"></div><h3 style="margin-top:16px">新增訪客密碼</h3>' +
+      '<label>名稱／備註（例如：誰、用在哪）</label><input id="gname" autocomplete="off" placeholder="例如：○○大學老師">' +
+      '<label>密碼</label><div class="row"><input id="gpw1" type="text" autocomplete="off" placeholder="至少 8 個字元" style="flex:1"><button id="ggen" type="button">隨機產生</button></div>' +
+      '<label>期限</label><select id="gmode"><option value="p">永久</option><option value="t">指定到期時間</option></select>' +
+      '<div id="gtime" hidden><label>到期時間（台灣時間，到該時整點起無法登入）</label><div class="row"><input id="gdate" type="date" value="' + d7.year + '-' + d7.month + '-' + d7.day + '"><select id="ghour">' + hours + '</select></div></div>' +
+      '<p class="warn">密碼越長越安全；只有數字的密碼可能被有心人離線猜出。</p>' +
+      '<div class="row"><button class="pri" id="gadd" type="button">新增並儲存</button><button id="gclose" type="button">關閉</button></div><p id="gerr" class="warn"></p>');
+    function render() {
+      var now = Date.now(), box = $('#glist', m);
+      if (!S.guests.length) { box.innerHTML = '<p>目前沒有訪客密碼，只有管理密碼能進入。</p>'; return; }
+      box.innerHTML = S.guests.map(function (g) {
+        var ex = g.x && g.x <= now;
+        return '<div class="grow" data-id="' + g.id + '"><b>' + esc(g.name) + '</b> <span class="gst ' + (ex ? 'bad' : 'ok') + '">' + (ex ? '已過期' : '有效') + '</span>' +
+          '<div class="gmeta">建立：' + fmtX(g.created, true) + '　到期：' + (g.x ? fmtX(g.x) : '永久') + '</div>' +
+          '<div class="gmeta">密碼：<span class="gpv">••••••••</span> <button type="button" class="gshow">顯示</button> <button type="button" class="gdel del">刪除</button></div></div>';
+      }).join('');
+    }
+    render();
+    m.addEventListener('click', function (e) {
+      var row = e.target.closest && e.target.closest('.grow'); if (!row) return;
+      var g = S.guests.filter(function (x) { return x.id === row.getAttribute('data-id'); })[0]; if (!g) return;
+      if (e.target.classList.contains('gshow')) { var v = $('.gpv', row); v.textContent = v.textContent === g.pw ? '••••••••' : g.pw; }
+      if (e.target.classList.contains('gdel')) {
+        var live = S.slots.some(function (s) { return s.id === g.id; });
+        if (!confirm('確定要刪除「' + g.name + '」這組訪客密碼嗎？\n刪除後這組密碼就不能再登入' + (live ? '，並會更換內容金鑰、重新加密所有照片（約 1～2 分鐘）。' : '。'))) return;
+        S.guests = S.guests.filter(function (x) { return x.id !== g.id; });
+        if (live) S.rotate = true;
+        dirty(); m.remove(); save();
+      }
+    });
+    $('#gclose', m).onclick = function () { m.remove(); };
+    $('#ggen', m).onclick = function () { $('#gpw1', m).value = genPw(); };
+    $('#gmode', m).onchange = function () { $('#gtime', m).hidden = this.value !== 't'; };
+    $('#gadd', m).onclick = function () {
+      var name = $('#gname', m).value.trim(), pw = $('#gpw1', m).value, er = pwOk(pw, S.adminPw), x = null;
+      if (!er && S.guests.some(function (g) { return g.pw === pw; })) er = '這個密碼已經被另一組訪客使用，請換一個';
+      if (!er && $('#gmode', m).value === 't') {
+        var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec($('#gdate', m).value);
+        if (!dm) er = '請選擇到期日期';
+        else x = Date.UTC(+dm[1], +dm[2] - 1, +dm[3], +$('#ghour', m).value) - 8 * 36e5;
+      }
+      if (er) { $('#gerr', m).textContent = er; return; }
+      if (x && x <= Date.now() && !confirm('這個到期時間已經過了，建立後這組密碼會直接是「已過期」。確定嗎？')) return;
+      S.guests.push({ id: newId(), name: name || ('訪客 ' + (S.guests.length + 1)), pw: pw, created: Date.now(), x: x });
+      dirty(); m.remove(); save();
     };
-    var rm = $('#grm', m); if (rm) rm.onclick = function () { if (!confirm('移除後，原本的訪客就進不去了。確定嗎？')) return; S.guestPw = null; S.rotate = true; dirty(); m.remove(); save(); };
   }
   function adminModal() {
     var m = modal('<h3>更換管理密碼</h3><p>更換後，請用新密碼登入管理模式。</p><label>新的管理密碼</label><input id="ap1" type="password" autocomplete="new-password"><label>再輸入一次</label><input id="ap2" type="password" autocomplete="new-password">' +
@@ -317,7 +390,7 @@
     $('#aok', m).onclick = function () {
       var a = $('#ap1', m).value, b = $('#ap2', m).value;
       if (a !== b) { $('#aerr', m).textContent = '兩次輸入不一致'; return; }
-      var e = pwOk(a, S.guestPw); if (e) { $('#aerr', m).textContent = e; return; }
+      var e = pwOk(a, null); if (!e && S.guests.some(function (g) { return g.pw === a; })) e = '管理密碼不能與任何一組訪客密碼相同'; if (e) { $('#aerr', m).textContent = e; return; }
       S.adminPw = a; S.rotate = true; S.tokRewrap = true; dirty(); m.remove(); save();
     };
   }
@@ -368,9 +441,19 @@
       status('加密中…');
       var html = serialize();
       var ids = {}; html.replace(/data-asset="([0-9a-f]+)"/g, function (_, id) { ids[id] = 1; });
-      var rotate = S.rotate, raw = rotate ? C.newKey() : S.raw, epoch = rotate ? C.hex(C.rnd(6)) : S.epoch;
+      var now = Date.now();
+      var exSlot = S.guests.some(function (g) { return g.x && g.x <= now && S.slots.some(function (s) { return s.id === g.id; }); });
+      // a changed key is needed when a guest was removed, an expired guest still had a live slot, or the expiry bot removed one
+      var rotate = S.rotate || S.px || exSlot, raw = rotate ? C.newKey() : S.raw, epoch = rotate ? C.hex(C.rnd(6)) : S.epoch;
       var key = rotate ? await C.importKey(raw) : S.key;
-      var manifest = await C.makeManifest({ raw: raw, adminPw: S.adminPw, guestPw: S.guestPw, epoch: epoch, content: { html: html, title: S.title, gp: S.guestPw } });
+      var slots = [];
+      for (var gi = 0; gi < S.guests.length; gi++) {
+        var g = S.guests[gi];
+        if (g.x && g.x <= now) continue;
+        var old = rotate ? null : S.slots.filter(function (s) { return s.id === g.id && (s.x || null) === (g.x || null); })[0];
+        slots.push(old || await C.makeSlot(S.gs, g.pw, g.id, raw, g.x));
+      }
+      var manifest = await C.makeManifest2({ raw: raw, adm: S.adm, adminPw: S.adminPw, gs: S.gs, slots: slots, epoch: epoch, content: { html: html, title: S.title }, admin: { guests: S.guests } });
       var files = [{ path: 'data/c.json', bytes: enc.encode(JSON.stringify(manifest)) }];
       var keep = new Set();
       var newRemote = [];
@@ -384,7 +467,7 @@
       status('上傳到 GitHub…');
       var res = await GH.commit(cfg, files, { keep: keep, message: 'Update content' });
       newRemote.forEach(function (i) { S.assets.get(i).remote = true; });
-      S.raw = raw; S.key = key; S.epoch = epoch; S.rotate = false; S.dirty = false; S.manifest = manifest;
+      S.raw = raw; S.key = key; S.epoch = epoch; S.rotate = false; S.dirty = false; S.manifest = manifest; S.slots = slots; S.px = false;
       if (S.tokRewrap) { S.tokRewrap = false; if (!S.tok) S.tok = cfg.token; }
       $('#ed-save').classList.remove('dirty');
       status('已儲存到 GitHub，等待網站更新（約 1 分鐘）…', 'ok');
