@@ -140,7 +140,7 @@
   var BLOCK_SEL = BLOCKS.map(function (b) { return b[0]; }).join(',');
 
   function status(t, cls) { var s = $('#ed-st'); if (!s) return; s.textContent = t || ''; s.className = cls || ''; }
-  function dirty() { S.dirty = true; var b = $('#ed-save'); if (b) b.classList.add('dirty'); }
+  function dirty() { if (!S.editing) return; S.dirty = true; var b = $('#ed-save'); if (b) b.classList.add('dirty'); }
   function fit() { var n = $('#site header.nav'); if (n) document.documentElement.style.setProperty('--navh', n.offsetHeight + 'px'); }
   function cfgGet() {
     var c = {}; try { c = JSON.parse(localStorage.getItem('pf_gh') || '{}'); } catch (e) {}
@@ -169,17 +169,89 @@
         if (tk) S.tok = tk;
       } catch (e) {}
     })();
-    S.tokP.then(function () {
-      if (S.px) { S.rotate = true; dirty(); status('有訪客密碼已過期並被自動移除。請按「儲存」更換內容金鑰，舊訪客才看不到之後的新內容。', 'ok'); return; }
-      if (S.tok && !S.saving) status('已自動取得 GitHub 權限，可直接儲存。', 'ok');
-      else if (!cfgGet().token) status('尚未設定 GitHub 權杖，儲存前請先按「GitHub 設定」貼上。');
-    });
+    S.tokP.then(tokStatus);
+  }
+  function tokStatus() {
+    if (!S.editing) return;
+    if (S.px) { S.rotate = true; var sb = $('#ed-save'); if (sb) sb.classList.add('dirty'); status('有訪客密碼已過期並被自動移除。請按「儲存」更換內容金鑰，舊訪客才看不到之後的新內容。', 'ok'); return; }
+    if (S.tok && !S.saving) status('已自動取得 GitHub 權限，可直接儲存。', 'ok');
+    else if (!cfgGet().token) status('尚未設定 GitHub 權杖，儲存前請先按「GitHub 設定」貼上。');
   }
 
+  /* admin logs in as a normal viewer; the toggle button switches edit mode in place */
+  var inited = false, snapHtml = null;
   function startAdmin() {
+    if (!inited) {
+      inited = true;
+      var t = document.createElement('button');
+      t.id = 'ed-toggle'; t.type = 'button'; t.textContent = '管理';
+      t.onclick = function () { if (S.editing) leaveAdmin(); else enterAdmin(); };
+      document.body.appendChild(t);
+      document.body.classList.add('hasadm');
+      window.addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+      document.addEventListener('scroll', function () { if (cur) place(); }, { passive: true });
+      window.addEventListener('resize', function () { if (cur) place(); });
+      loadTok();
+    }
+  }
+  function keepPos(fn) {
+    var s = $('#site'), a = s.getBoundingClientRect().top, y = window.scrollY;
+    fn();
+    var b = s.getBoundingClientRect().top;
+    window.scrollTo({ top: y + (b - a), left: window.scrollX, behavior: 'instant' });
+  }
+  function onInput() { dirty(); }
+  function onPaste(e) {
+    if (!e.target.closest || !e.target.closest('[contenteditable]')) return;
+    e.preventDefault();
+    var t = (e.clipboardData || window.clipboardData).getData('text/plain');
+    document.execCommand('insertText', false, t);
+  }
+  function onKey(e) {
+    if (e.key === 'Enter' && e.target.closest) {
+      var el = e.target.closest('[contenteditable]');
+      if (el && !/^(P|LI)$/.test(el.tagName)) e.preventDefault();
+    }
+  }
+  function leaveAdmin() {
+    if (S.saving) return;
+    if (!S.dirty) { exitAdmin(); return; }
+    var m = modal('<h3>有未儲存的修改</h3><p>要先儲存再返回嗎？</p><div class="row"><button class="pri" id="lv-s" type="button">儲存</button><button id="lv-d" type="button">放棄修改</button><button id="lv-c" type="button">取消</button></div>');
+    $('#lv-c', m).onclick = function () { m.remove(); };
+    $('#lv-d', m).onclick = function () { m.remove(); discardEdits(); exitAdmin(); };
+    $('#lv-s', m).onclick = async function () { m.remove(); await save(); if (!S.dirty) exitAdmin(); };
+  }
+  function discardEdits() {
+    if (snapHtml !== null) {
+      $('#site').innerHTML = snapHtml;
+      $('#site').querySelectorAll('img[data-asset]').forEach(function (i) { var a = S.assets.get(i.getAttribute('data-asset')); if (a) i.src = a.url; });
+      fillAge();
+      loadImages();
+    }
+    S.dirty = false;
+  }
+  function exitAdmin() {
+    hideTools();
+    var site = $('#site');
+    site.removeEventListener('input', onInput);
+    site.removeEventListener('click', onSiteClick, true);
+    site.removeEventListener('paste', onPaste);
+    site.removeEventListener('keydown', onKey);
+    site.querySelectorAll('[contenteditable]').forEach(function (e) { e.removeAttribute('contenteditable'); e.removeAttribute('spellcheck'); });
+    keepPos(function () { $('#ed-root').innerHTML = ''; document.body.classList.remove('ed'); });
+    S.editing = false; tools = null; bar = null;
+    $('#ed-toggle').textContent = '管理'; $('#ed-toggle').classList.remove('on');
+  }
+  function enterAdmin() {
+    snapHtml = serialize();
     S.editing = true;
     document.body.classList.add('ed');
     var root = $('#ed-root');
+    keepPos(function () { buildAdmin(root); });
+    $('#ed-toggle').textContent = '返回'; $('#ed-toggle').classList.add('on');
+    if (S.tokP) S.tokP.then(tokStatus); else tokStatus();
+  }
+  function buildAdmin(root) {
     root.innerHTML =
       '<div id="ed-bar"><b>管理模式</b>' +
       '<button class="pri" id="ed-save">儲存</button>' +
@@ -189,30 +261,16 @@
     bar = $('#ed-bar'); tools = $('#ed-tools');
     var site = $('#site');
     site.querySelectorAll(TEXT_SEL).forEach(function (e) { e.setAttribute('contenteditable', 'true'); e.setAttribute('spellcheck', 'false'); });
-    site.addEventListener('input', dirty);
+    site.addEventListener('input', onInput);
     site.addEventListener('click', onSiteClick, true);
-    site.addEventListener('paste', function (e) {
-      if (!e.target.closest || !e.target.closest('[contenteditable]')) return;
-      e.preventDefault();
-      var t = (e.clipboardData || window.clipboardData).getData('text/plain');
-      document.execCommand('insertText', false, t);
-    });
-    site.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && e.target.closest) {
-        var el = e.target.closest('[contenteditable]');
-        if (el && !/^(P|LI)$/.test(el.tagName)) e.preventDefault();
-      }
-    });
+    site.addEventListener('paste', onPaste);
+    site.addEventListener('keydown', onKey);
     $('#ed-save').onclick = save;
     $('#ed-guest').onclick = guestModal;
     $('#ed-admin').onclick = adminModal;
     $('#ed-gh').onclick = ghModal;
     $('#ed-out').onclick = function () { if (S.dirty && !confirm('還有未儲存的修改，確定要登出並放棄嗎？')) return; S.dirty = false; location.reload(); };
-    window.addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-    document.addEventListener('scroll', function () { if (cur) place(); }, { passive: true });
-    window.addEventListener('resize', function () { if (cur) place(); });
-    if (!cfgGet().token) status('正在取得 GitHub 權限…');
-    loadTok();
+    if (!S.tok && !cfgGet().token) status('正在取得 GitHub 權限…');
   }
 
   function depth(e) { var d = 0; while (e) { d++; e = e.parentElement; } return d; }
