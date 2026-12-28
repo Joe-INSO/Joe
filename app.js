@@ -223,15 +223,23 @@
     if (!S.dirty) { exitAdmin(); return; }
     var m = modal('<h3>有未儲存的修改</h3><p>要先儲存再返回嗎？</p><div class="row"><button class="pri" id="lv-s" type="button">儲存</button><button id="lv-d" type="button">放棄修改</button><button id="lv-c" type="button">取消</button></div>');
     $('#lv-c', m).onclick = function () { m.remove(); };
-    $('#lv-d', m).onclick = function () { m.remove(); discardEdits(); exitAdmin(); };
+    $('#lv-d', m).onclick = function () {
+      m.remove();
+      var y = window.scrollY, h = $('#ed-root').offsetHeight;
+      function back() { window.scrollTo({ top: Math.max(0, y - h), left: window.scrollX, behavior: 'instant' }); }
+      discardEdits(); exitAdmin(); back();
+      var imgs = Array.prototype.slice.call(document.querySelectorAll('#site img[data-asset]'));
+      Promise.all(imgs.map(function (i) { return (i.complete && i.naturalWidth) ? 1 : new Promise(function (r) { i.addEventListener('load', r); i.addEventListener('error', r); setTimeout(r, 5000); }); })).then(back);
+    };
     $('#lv-s', m).onclick = async function () { m.remove(); await save(); if (!S.dirty) exitAdmin(); };
   }
   function discardEdits() {
     if (snapHtml !== null) {
       $('#site').innerHTML = snapHtml;
-      $('#site').querySelectorAll('img[data-asset]').forEach(function (i) { var a = S.assets.get(i.getAttribute('data-asset')); if (a) i.src = a.url; });
+      var miss = false;
+      $('#site').querySelectorAll('img[data-asset]').forEach(function (i) { var a = S.assets.get(i.getAttribute('data-asset')); if (a) i.src = a.url; else miss = true; });
       fillAge();
-      loadImages();
+      if (miss) loadImages();
     }
     S.dirty = false;
   }
