@@ -87,7 +87,7 @@
       fit(); window.addEventListener('resize', fit); window.addEventListener('load', fit); setTimeout(fit, 600);
       $('#gate').remove();
       Gate.destroy();
-      loadImages();
+      loadImages(); bgStart();
       if (res.role === 'admin') startAdmin();
     } catch (e) {
       Gate.busy(false);
@@ -95,6 +95,20 @@
     } finally { btn.disabled = false; }
   });
 
+  function bgStart() {
+    if (document.getElementById('bgfx')) return;
+    var d = document.createElement('div'); d.id = 'bgfx'; d.setAttribute('aria-hidden', 'true');
+    var ps = '', cols = ['#22e06b', '#8b5cf6', '#00d4b4'], i;
+    for (i = 0; i < 12; i++) ps += '<i class="p" style="left:' + Math.round(Math.random() * 98) + '%;--s:' + (2 + Math.round(Math.random() * 3)) + 'px;--d:' + (11 + Math.round(Math.random() * 10)) + 's;--dl:-' + Math.round(Math.random() * 14) + 's;--x:' + (Math.round(Math.random() * 80) - 40) + 'px;--c:' + cols[i % 3] + '"></i>';
+    d.innerHTML = '<div class="bl l1"><i class="o o1"></i><i class="o o2"></i><i class="o o3"></i></div><div class="bl l2"><i class="bgrid"></i><i class="bscan"></i></div><div class="bl l3">' + ps + '</div>';
+    document.body.insertBefore(d, document.body.firstChild);
+    var tk = false;
+    window.addEventListener('scroll', function () {
+      if (tk) return; tk = true;
+      requestAnimationFrame(function () { d.style.setProperty('--sy', window.scrollY); tk = false; });
+    }, { passive: true });
+    document.addEventListener('visibilitychange', function () { d.classList.toggle('bgp', document.hidden); });
+  }
   function fillAge() {
     document.querySelectorAll('#site [data-age]').forEach(function (e) {
       // age counted on Taipei calendar date, not the visitor's time zone

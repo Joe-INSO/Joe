@@ -173,3 +173,24 @@ footer{border-top:1px solid var(--line);color:var(--mute);letter-spacing:.06em}
 @keyframes gflow{to{--ga:360deg}}
 @media(max-width:720px){.gbg::before,.gbg::after{animation-duration:30s}#gf::before{animation-duration:8s}}
 @media(prefers-reduced-motion:reduce){.gbg::before,.gbg::after,.glock::after,#gf::before{animation:none!important}#gate{--px:0!important;--py:0!important}}
+/* ---- animated background for the content page ---- */
+#bgfx{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;contain:strict}
+#bgfx .bl{position:absolute;inset:0;will-change:transform}
+#bgfx .l1{transform:translate3d(0,calc(var(--sy,0)*-.05px),0)}
+#bgfx .l2{transform:translate3d(0,calc(var(--sy,0)*-.1px),0)}
+#bgfx .l3{transform:translate3d(0,calc(var(--sy,0)*-.18px),0)}
+#bgfx .o{position:absolute;border-radius:50%;will-change:transform}
+#bgfx .o1{width:110vmax;height:110vmax;left:-45vmax;top:-45vmax;background:radial-gradient(circle,rgba(34,224,107,.2),transparent 62%);animation:bo1 19s ease-in-out infinite alternate}
+#bgfx .o2{width:100vmax;height:100vmax;right:-48vmax;top:20vh;background:radial-gradient(circle,rgba(139,92,246,.2),transparent 62%);animation:bo2 23s ease-in-out infinite alternate}
+#bgfx .o3{width:90vmax;height:90vmax;left:-20vmax;bottom:-55vmax;background:radial-gradient(circle,rgba(0,212,180,.16),transparent 62%);animation:bo3 17s ease-in-out infinite alternate}
+@keyframes bo1{to{transform:translate3d(26vw,18vh,0) scale(1.15)}}
+@keyframes bo2{to{transform:translate3d(-30vw,-16vh,0) scale(1.2)}}
+@keyframes bo3{to{transform:translate3d(30vw,-14vh,0) scale(1.12)}}
+#bgfx .bgrid{position:absolute;left:0;right:0;top:-48px;bottom:-48px;background-image:linear-gradient(rgba(34,224,107,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(139,92,246,.06) 1px,transparent 1px);background-size:48px 48px;-webkit-mask-image:linear-gradient(transparent,#000 35%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 35%,#000 70%,transparent);animation:bgr 6s linear infinite;will-change:transform}
+@keyframes bgr{to{transform:translate3d(0,48px,0)}}
+#bgfx .bscan{position:absolute;left:0;right:0;top:0;height:140px;background:linear-gradient(transparent,rgba(34,224,107,.07),transparent);animation:bsc 9s linear infinite;will-change:transform}
+@keyframes bsc{from{transform:translate3d(0,-160px,0)}to{transform:translate3d(0,100vh,0)}}
+#bgfx .p{position:absolute;bottom:-10px;width:var(--s,3px);height:var(--s,3px);border-radius:50%;background:var(--c,#22e06b);box-shadow:0 0 8px var(--c,#22e06b);opacity:0;animation:bp var(--d,14s) linear var(--dl,0s) infinite;will-change:transform,opacity}
+@keyframes bp{0%{opacity:0;transform:translate3d(0,0,0)}12%{opacity:.75}88%{opacity:.6}100%{opacity:0;transform:translate3d(var(--x,20px),-108vh,0)}}
+#bgfx.bgp *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){#bgfx *{animation:none!important}#bgfx .bl{transform:none!important}#bgfx .p,#bgfx .bscan{display:none}}
