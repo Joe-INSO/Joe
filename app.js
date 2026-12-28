@@ -195,10 +195,15 @@
     }
   }
   function keepPos(fn) {
-    var s = $('#site'), a = s.getBoundingClientRect().top, y = window.scrollY;
+    var de = document.documentElement, y = window.scrollY;
+    var el = document.elementFromPoint(window.innerWidth / 2, Math.round(window.innerHeight / 2));
+    if (el && !el.closest('#site')) el = null;
+    var a = el ? el.getBoundingClientRect().top : 0;
+    de.style.overflowAnchor = 'none';
     fn();
-    var b = s.getBoundingClientRect().top;
-    window.scrollTo({ top: y + (b - a), left: window.scrollX, behavior: 'instant' });
+    var b = el ? el.getBoundingClientRect().top : 0;
+    window.scrollTo({ top: Math.max(0, y + (b - a)), left: window.scrollX, behavior: 'instant' });
+    de.style.overflowAnchor = '';
   }
   function onInput() { dirty(); }
   function onPaste(e) {
