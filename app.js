@@ -451,12 +451,15 @@
   function guestModal() {
     var d7 = tpe(Date.now() + 7 * 864e5), hours = '';
     for (var h = 0; h < 24; h++) hours += '<option value="' + h + '"' + (h === 23 ? ' selected' : '') + '>' + (h < 10 ? '0' : '') + h + ' 時</option>';
+    var yrs = '', mons = '', y0 = +d7.year;
+    for (var yy = +tpe(Date.now()).year; yy <= +tpe(Date.now()).year + 5; yy++) yrs += '<option value="' + yy + '"' + (yy === y0 ? ' selected' : '') + '>' + yy + ' 年</option>';
+    for (var mo = 1; mo <= 12; mo++) mons += '<option value="' + mo + '"' + (mo === +d7.month ? ' selected' : '') + '>' + mo + ' 月</option>';
     var m = modal('<h3>訪客密碼</h3><p>訪客只能「看」網站，不能修改。可以建立多組，各自設定名稱與期限，也能單獨刪除。</p>' +
       '<div id="glist"></div><h3 style="margin-top:16px">新增訪客密碼</h3>' +
       '<label>名稱／備註（例如：誰、用在哪）</label><input id="gname" autocomplete="off" placeholder="例如：○○大學老師">' +
       '<label>密碼</label><div class="row"><input id="gpw1" data-eye="1" type="text" autocomplete="off" placeholder="至少 8 個字元"><button id="ggen" type="button">隨機產生</button><button id="gcopy" type="button">複製</button></div><p id="gcmsg" class="gmeta"></p>' +
       '<label>期限</label><select id="gmode"><option value="p">永久</option><option value="t">指定到期時間</option></select>' +
-      '<div id="gtime" hidden><label>到期時間（台灣時間，到該時整點起無法登入）</label><div class="row"><input id="gdate" type="date" value="' + d7.year + '-' + d7.month + '-' + d7.day + '"><select id="ghour">' + hours + '</select></div></div>' +
+      '<div id="gtime" hidden><label>到期時間（台灣時間，到該時整點起無法登入）</label><div class="row"><select id="gyear" aria-label="年">' + yrs + '</select><select id="gmon" aria-label="月">' + mons + '</select><select id="gday" aria-label="日"></select><select id="ghour" aria-label="時">' + hours + '</select></div></div>' +
       '<p class="warn">密碼越長越安全；只有數字的密碼可能被有心人離線猜出。</p>' +
       '<div class="row"><button class="pri" id="gadd" type="button">新增並儲存</button><button id="gclose" type="button">關閉</button></div><p id="gerr" class="warn"></p>');
     function render() {
@@ -470,6 +473,14 @@
       }).join('');
     }
     render();
+    function fillDays(sel) {
+      var n = new Date(Date.UTC(+$('#gyear', m).value, +$('#gmon', m).value, 0)).getUTCDate(), cur = sel || +$('#gday', m).value || 1, o = '';
+      if (cur > n) cur = n;
+      for (var d = 1; d <= n; d++) o += '<option value="' + d + '"' + (d === cur ? ' selected' : '') + '>' + d + ' 日</option>';
+      $('#gday', m).innerHTML = o;
+    }
+    fillDays(+d7.day);
+    $('#gyear', m).onchange = $('#gmon', m).onchange = function () { fillDays(); };
     m.addEventListener('click', function (e) {
       var row = e.target.closest && e.target.closest('.grow'); if (!row) return;
       var g = S.guests.filter(function (x) { return x.id === row.getAttribute('data-id'); })[0]; if (!g) return;
@@ -496,9 +507,7 @@
       var name = $('#gname', m).value.trim(), pw = $('#gpw1', m).value, er = pwOk(pw, S.adminPw), x = null;
       if (!er && S.guests.some(function (g) { return g.pw === pw; })) er = '這個密碼已經被另一組訪客使用，請換一個';
       if (!er && $('#gmode', m).value === 't') {
-        var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec($('#gdate', m).value);
-        if (!dm) er = '請選擇到期日期';
-        else x = Date.UTC(+dm[1], +dm[2] - 1, +dm[3], +$('#ghour', m).value) - 8 * 36e5;
+        x = Date.UTC(+$('#gyear', m).value, +$('#gmon', m).value - 1, +$('#gday', m).value, +$('#ghour', m).value) - 8 * 36e5;
       }
       if (er) { $('#gerr', m).textContent = er; return; }
       if (x && x <= Date.now() && !confirm('這個到期時間已經過了，建立後這組密碼會直接是「已過期」。確定嗎？')) return;
